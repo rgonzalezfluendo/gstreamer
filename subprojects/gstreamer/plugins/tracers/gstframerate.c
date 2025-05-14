@@ -69,6 +69,7 @@ G_DEFINE_TYPE_WITH_CODE (GstFramerateTracer, gst_framerate_tracer,
 
 #define DEFAULT_FPS_UPDATE_INTERVAL_MS 500      /* 500 ms */
 
+static GQuark qrk_is_video_sink_cache;
 static GstTracerRecord *tr_framerate;
 
 static const gchar *CLIENT_SOCKET_DATA_FORMAT = "{"
@@ -109,17 +110,86 @@ get_real_pad_parent (GstPad * pad)
 static gboolean
 is_target_video_sink (GstElement * element)
 {
+  GstPad *sinkpad = NULL;
+  GstCaps *caps = NULL;
+  const gchar *comment;
   const gchar *klass;
+  gboolean ret = FALSE;
+  GstStructure *s;
 
   if (!GST_IS_ELEMENT (element))
     return FALSE;
 
+  enum {
+    NO_CACHE_NOT_SURE = 0,
+    NOT_A_VIDEO_SINK,
+    IS_A_VIDEO_SINK
+  } cached_answer = (guintptr)g_object_get_qdata (G_OBJECT (element),
+      qrk_is_video_sink_cache);
+
+  if (G_LIKELY (cached_answer != NO_CACHE_NOT_SURE)) {
+    return (cached_answer == IS_A_VIDEO_SINK);
+  }
+
+  if (!GST_IS_BASE_SINK (element)) {
+    comment = "it's not a sink: not based on GstBaseSink";
+    goto cache_answer;
+  }
+
+  if (!GST_OBJECT_FLAG_IS_SET (element, GST_ELEMENT_FLAG_SINK)) {
+    comment = "it's not a sink: SINK flag is not set";
+    goto cache_answer;
+  }
+
   klass = gst_element_class_get_metadata (GST_ELEMENT_GET_CLASS (element),
       GST_ELEMENT_METADATA_KLASS);
+  if (klass && g_strstr_len (klass, -1, "Video")
+      && g_strstr_len (klass, -1, "Sink")) {
+    /* Video sink for sure */
+    comment = "it's a sink and it's class metadata contains 'Video' and 'Sink'";
+    ret = TRUE;
+    goto cache_answer;
+  }
 
-  return GST_IS_BASE_SINK (element) &&
-      GST_OBJECT_FLAG_IS_SET (element, GST_ELEMENT_FLAG_SINK) && klass &&
-      g_strstr_len (klass, -1, "Video") && g_strstr_len (klass, -1, "Sink");
+  /* Is a sink, but not a video sink, still might be appsink.
+   * Will be sure if the negotiated caps are "video/something".
+   *
+   * This is quite slow so we will cache the result. */
+
+  sinkpad = gst_element_get_static_pad (element, "sink");
+  g_return_val_if_fail (sinkpad, FALSE);
+
+  caps = gst_pad_get_current_caps (sinkpad);
+  if (caps == NULL || NULL == (s = gst_caps_get_structure (caps, 0))) {
+    /* Empty caps, case of fakesrc ! appsink.
+     * It's safe to be sure in this case because we get into
+     * this function only on buffer (and therefore negotiated caps), or
+     * QOS message (and therefore also negotiated caps). */
+    comment = "it's a sink but it has empty caps on input";
+    goto cache_answer;
+  }
+
+  if (g_str_has_prefix (gst_structure_get_name (s), "video")) {
+    comment = "it's sink and it has 'video/..' caps on input";
+    ret = TRUE;
+  } else {
+    comment = "it's a sink but it's caps are not 'video/..'";
+  }
+  
+cache_answer:
+  GST_DEBUG_OBJECT (element, "this element instance %s a video sink because %s",
+      ret ? "IS" : "is NOT", comment);
+  /* cache the result for this element */
+  g_object_set_qdata (G_OBJECT (element),
+      qrk_is_video_sink_cache,
+      GINT_TO_POINTER(ret ? IS_A_VIDEO_SINK : NOT_A_VIDEO_SINK));
+
+  if (caps)
+    gst_caps_unref (caps);
+  if (sinkpad)
+    gst_object_unref (sinkpad);
+  
+  return ret;
 }
 
 static GSocketAddress *
@@ -488,6 +558,8 @@ gst_framerate_tracer_class_init (GstFramerateTracerClass * klass)
   gobject_class->constructed = gst_framerate_tracer_constructed;
   gobject_class->finalize = gst_framerate_tracer_finalize;
 
+  qrk_is_video_sink_cache = g_quark_from_static_string ("tracer-framerate-is-video-sink");
+  
   /* announce trace formats */
   /* *INDENT-OFF* */
   tr_framerate = gst_tracer_record_new ("framerate.class",
@@ -537,11 +609,10 @@ static void
 do_element_post_message_pre (GstFramerateTracer * self, GstClockTime ts,
     GstElement * element, GstMessage * message)
 {
-  if (!is_target_video_sink (element))
-    return;
-
-
   if (GST_MESSAGE_TYPE (message) == GST_MESSAGE_QOS) {
+    if (!is_target_video_sink (element))
+      return;
+    
     GstFormat format;
     guint64 rendered, dropped;
 
