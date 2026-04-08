@@ -24,6 +24,7 @@
 
 #include "gstvkdevice.h"
 #include "gstvkphysicaldevice-private.h"
+#include "gstvk-builtin-extensions-private.h"
 
 #include <string.h>
 
@@ -339,6 +340,23 @@ gst_vulkan_device_constructed (GObject * object)
     }
   }
 
+  /* Meson: vulkan-builtin-device-extensions.list */
+  for (i = 0; gst_vulkan_builtin_device_extensions[i]; i++) {
+    const gchar *builtin_name = gst_vulkan_builtin_device_extensions[i];
+
+    if (gst_vulkan_physical_device_get_extension_info (device->physical_device,
+            builtin_name, NULL)) {
+      if (!gst_vulkan_device_enable_extension (device, builtin_name))
+        GST_INFO_OBJECT (device,
+            "Could not enable meson-configured device extension %s",
+            builtin_name);
+    } else {
+      GST_INFO_OBJECT (device,
+          "Meson-configured device extension %s is not available",
+          builtin_name);
+    }
+  }
+
   G_OBJECT_CLASS (parent_class)->constructed (object);
 }
 
@@ -453,6 +471,33 @@ _pick_queue_family (VkQueueFamilyProperties * queue_family_props,
   return index;
 }
 
+/* Prefer a dedicated compute queue (compute without graphics). */
+static inline int
+_pick_dedicated_compute_queue_family (VkQueueFamilyProperties *
+    queue_family_props, guint32 num_queue_families, guint32 * family_scores)
+{
+  int i, index = -1;
+  guint32 max_score = 0;
+
+  for (i = 0; i < num_queue_families; i++) {
+    VkQueueFlags queue_flags = queue_family_props[i].queueFlags;
+
+    if ((queue_flags & VK_QUEUE_COMPUTE_BIT) &&
+        !(queue_flags & VK_QUEUE_GRAPHICS_BIT)) {
+      guint32 score = _pop_count (queue_flags) + family_scores[i];
+      if (score > max_score) {
+        index = i;
+        max_score = score;
+      }
+    }
+  }
+
+  if (index > -1)
+    family_scores[index]++;
+
+  return index;
+}
+
 static GArray *
 _append_queue_create_info (GArray * array, int family_index,
     VkQueueFamilyProperties * queue_family_props)
@@ -514,13 +559,16 @@ gst_vulkan_device_choose_queues (GstVulkanDevice * device)
   graph_index = _pick_queue_family (queue_family_props, n_queue_families,
       VK_QUEUE_GRAPHICS_BIT, family_scores);
   array = _append_queue_create_info (array, graph_index, queue_family_props);
-  comp_index = _pick_queue_family (queue_family_props, n_queue_families,
-      VK_QUEUE_COMPUTE_BIT, family_scores);
+  comp_index = _pick_dedicated_compute_queue_family (queue_family_props,
+      n_queue_families, family_scores);
+  if (comp_index < 0) {
+    comp_index = _pick_queue_family (queue_family_props, n_queue_families,
+        VK_QUEUE_COMPUTE_BIT, family_scores);
+  }
   array = _append_queue_create_info (array, comp_index, queue_family_props);
   tx_index = _pick_queue_family (queue_family_props, n_queue_families,
       VK_QUEUE_TRANSFER_BIT, family_scores);
   array = _append_queue_create_info (array, tx_index, queue_family_props);
-#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
 # if defined(VK_KHR_video_decode_queue)
   {
     int dec_index = _pick_queue_family (queue_family_props, n_queue_families,
@@ -535,7 +583,6 @@ gst_vulkan_device_choose_queues (GstVulkanDevice * device)
     array = _append_queue_create_info (array, enc_index, queue_family_props);
   }
 # endif
-#endif /* GST_VULKAN_HAVE_VIDEO_EXTENSIONS */
 
   g_free (family_scores);
 

@@ -1,0 +1,16 @@
+# meson-feature: amfcodec
+# AMF Vulkan path: device extensions. Union of Linux and Windows lists; the
+# loader skips extensions not supported on the current platform.
+VK_KHR_swapchain
+VK_KHR_synchronization2
+VK_KHR_external_memory
+VK_KHR_external_memory_win32
+VK_KHR_external_semaphore
+VK_KHR_external_semaphore_win32
+VK_AMD_device_coherent_memory
+VK_KHR_external_memory_fd
+VK_KHR_external_semaphore_fd
+VK_KHR_timeline_semaphore
+VK_EXT_external_memory_dma_buf
+VK_EXT_image_drm_format_modifier
+VK_EXT_pci_bus_info

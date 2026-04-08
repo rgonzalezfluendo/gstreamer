@@ -1,0 +1,14 @@
+/* gstvk-builtin-extensions.c
+ *
+ * This is a generated file.  Please modify `gstvk-builtin-extensions.c.meson'
+ */
+
+#include <glib.h>
+
+const gchar * const gst_vulkan_builtin_instance_extensions[] = {
+@GST_VULKAN_BUILTIN_INSTANCE_LINES@  NULL
+};
+
+const gchar * const gst_vulkan_builtin_device_extensions[] = {
+@GST_VULKAN_BUILTIN_DEVICE_LINES@  NULL
+};

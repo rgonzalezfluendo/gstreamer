@@ -23,6 +23,7 @@
 #endif
 
 #include "gstvkinstance.h"
+#include "gstvk-builtin-extensions-private.h"
 
 #include <string.h>
 
@@ -876,6 +877,24 @@ gst_vulkan_instance_fill_info_unlocked (GstVulkanInstance * instance,
       }
     }
 #endif
+  }
+
+  /* Meson: vulkan-builtin-instance-extensions.list */
+  for (i = 0; gst_vulkan_builtin_instance_extensions[i]; i++) {
+    const gchar *builtin_name = gst_vulkan_builtin_instance_extensions[i];
+
+    if (gst_vulkan_instance_get_extension_info_unlocked (instance, builtin_name,
+            NULL)) {
+      if (!gst_vulkan_instance_enable_extension_unlocked (instance,
+              builtin_name))
+        GST_WARNING_OBJECT (instance,
+            "Could not enable meson-configured instance extension %s",
+            builtin_name);
+    } else {
+      GST_WARNING_OBJECT (instance,
+          "Meson-configured instance extension %s is not available",
+          builtin_name);
+    }
   }
 
   return TRUE;

@@ -7,6 +7,8 @@ if vulkan_opt.disabled()
   subdir_done()
 endif
 
+fs = import('fs')
+
 vulkan_sources = files(
   'gstvkbuffermemory.c',
   'gstvkbufferpool.c',
@@ -115,6 +117,13 @@ foreach option : vulkan_conf_options
 endforeach
 
 vulkan_plugin_kwargs = {}
+vulkan_meson_debug = run_command(python3, '-c', 'import os; print("1" if os.environ.get("GST_VULKAN_MESON_DEBUG") else "0")', check: false).stdout().strip() == '1'
+if vulkan_meson_debug
+  _vk_dbg_sdk = run_command(python3, '-c', 'import os; print(os.environ.get("VULKAN_SDK",""))', check: false).stdout().strip()
+  _vk_dbg_pkg = run_command(python3, '-c', 'import os; print(os.environ.get("PKG_CONFIG_PATH",""))', check: false).stdout().strip()
+  message('GST Vulkan debug: VULKAN_SDK=@0@'.format(_vk_dbg_sdk != '' ? _vk_dbg_sdk : '<empty>'))
+  message('GST Vulkan debug: PKG_CONFIG_PATH=@0@'.format(_vk_dbg_pkg != '' ? _vk_dbg_pkg : '<empty>'))
+endif
 if host_system == 'darwin'
   vulkan_dep = dependency('vulkan', method: 'pkg-config', required : false)
   if not vulkan_dep.found()
@@ -164,6 +173,16 @@ endif
 
 if host_system != 'windows'
   has_vulkan_header = cc.has_header('vulkan/vulkan_core.h', dependencies: vulkan_dep, required: vulkan_opt)
+endif
+
+if vulkan_meson_debug
+  message('GST Vulkan debug: vulkan_dep.found=@0@'.format(vulkan_dep.found()))
+  message('GST Vulkan debug: has_vulkan_header=@0@'.format(has_vulkan_header))
+  _vk_dbg_inc = run_command(python3, '-c', 'import os; print((os.environ.get("VULKAN_SDK","") + "/include") if os.environ.get("VULKAN_SDK","") else "")', check: false).stdout().strip()
+  if _vk_dbg_inc != ''
+    _vk_dbg_hdr = cc.has_header('vulkan/vulkan_core.h', args: '-I' + _vk_dbg_inc, required: false)
+    message('GST Vulkan debug: header check with -I@0@ => @1@'.format(_vk_dbg_inc, _vk_dbg_hdr))
+  endif
 endif
 
 if 'x11' in vulkan_windowing_opt or 'auto' in vulkan_windowing_opt
@@ -317,6 +336,9 @@ if not vulkan_windowing
 endif
 
 if not vulkan_dep.found() or not has_vulkan_header
+  if vulkan_meson_debug
+    message('GST Vulkan debug: subdir_done() due to vulkan_dep/header check failure')
+  endif
   subdir_done()
 endif
 
@@ -360,6 +382,108 @@ endif
 
 gen_sources = []
 
+# Global Vulkan extension names from
+# vulkan-builtin-{instance,device}-extensions.list
+# files (see scan-vulkan-builtin-extension-lists.py).
+vulkan_builtin_instance_ext_tokens = []
+vulkan_builtin_device_ext_tokens = []
+
+# Component-supplied lists: **/vulkan-builtin-{instance,device}-extensions.list
+# with '# meson-feature: <option>' before extension names (see
+# sys/amfcodec/*.list).
+_python3 = find_program('python3', required : true)
+_vulkan_scan_script = files('scan-vulkan-builtin-extension-lists.py')
+_vulkan_scan = run_command(_python3, _vulkan_scan_script,
+                           meson.project_source_root(), check : true)
+_builtin_vulk_inst_paths = []
+_builtin_vulk_dev_paths = []
+foreach _vk_scan_ln : _vulkan_scan.stdout().strip().split('\n')
+  _vk_sl = _vk_scan_ln.strip()
+  if _vk_sl == ''
+    continue
+  endif
+  if _vk_sl.startswith('instance:')
+    _builtin_vulk_inst_paths += _vk_sl.substring(9)
+  elif _vk_sl.startswith('device:')
+    _builtin_vulk_dev_paths += _vk_sl.substring(7)
+  endif
+endforeach
+
+foreach _vk_comp_path : _builtin_vulk_inst_paths
+  _vk_comp_txt = fs.read(_vk_comp_path)
+  _vk_comp_feat = ''
+  foreach _vk_comp_raw : _vk_comp_txt.split('\n')
+    _vk_comp_line = _vk_comp_raw.strip()
+    if _vk_comp_line == ''
+      continue
+    endif
+    if _vk_comp_feat == ''
+      if _vk_comp_line.startswith('# meson-feature:')
+        _vk_comp_feat = _vk_comp_line.substring(16).strip()
+        continue
+      elif _vk_comp_line.startswith('#')
+        continue
+      else
+        error('vulkan-builtin-instance-extensions.list must declare # meson-feature: before extension names (@0@)'.format(_vk_comp_path))
+      endif
+    else
+      if _vk_comp_line.startswith('#')
+        continue
+      endif
+      if get_option(_vk_comp_feat).allowed()
+        vulkan_builtin_instance_ext_tokens += _vk_comp_line
+      endif
+    endif
+  endforeach
+endforeach
+
+foreach _vk_comp_path : _builtin_vulk_dev_paths
+  _vk_comp_txt = fs.read(_vk_comp_path)
+  _vk_comp_feat = ''
+  foreach _vk_comp_raw : _vk_comp_txt.split('\n')
+    _vk_comp_line = _vk_comp_raw.strip()
+    if _vk_comp_line == ''
+      continue
+    endif
+    if _vk_comp_feat == ''
+      if _vk_comp_line.startswith('# meson-feature:')
+        _vk_comp_feat = _vk_comp_line.substring(16).strip()
+        continue
+      elif _vk_comp_line.startswith('#')
+        continue
+      else
+        error('vulkan-builtin-device-extensions.list must declare # meson-feature: before extension names (@0@)'.format(_vk_comp_path))
+      endif
+    else
+      if _vk_comp_line.startswith('#')
+        continue
+      endif
+      if get_option(_vk_comp_feat).allowed()
+        vulkan_builtin_device_ext_tokens += _vk_comp_line
+      endif
+    endif
+  endforeach
+endforeach
+
+vulkan_builtin_instance_lines = ''
+foreach _vk_e : vulkan_builtin_instance_ext_tokens
+  vulkan_builtin_instance_lines += '  "' + _vk_e + '",\n'
+endforeach
+
+vulkan_builtin_device_lines = ''
+foreach _vk_e : vulkan_builtin_device_ext_tokens
+  vulkan_builtin_device_lines += '  "' + _vk_e + '",\n'
+endforeach
+
+_vulkan_builtin_ext_conf = configuration_data()
+_vulkan_builtin_ext_conf.set('GST_VULKAN_BUILTIN_INSTANCE_LINES', vulkan_builtin_instance_lines)
+_vulkan_builtin_ext_conf.set('GST_VULKAN_BUILTIN_DEVICE_LINES', vulkan_builtin_device_lines)
+
+gstvk_builtin_extensions_c = configure_file(
+  input : 'gstvk-builtin-extensions.c.meson',
+  output : 'gstvk-builtin-extensions.c',
+  configuration : _vulkan_builtin_ext_conf)
+
 install_headers(vulkan_headers, subdir : 'gstreamer-1.0/gst/vulkan')
 
 configure_file(input : 'gstvkconfig.h.meson',
@@ -387,7 +511,7 @@ gen_sources += [vulkan_enumtypes_h]
 vulkan_args = cc.get_supported_arguments(['-Wno-aggregate-return'])
 
 gstvulkan = library('gstvulkan-' + api_version,
-  vulkan_sources, vulkan_priv_sources, vulkan_wayland_sources, vulkan_xcb_sources, vulkan_enumtypes_c, vulkan_enumtypes_h,
+  vulkan_sources, vulkan_priv_sources, vulkan_wayland_sources, vulkan_xcb_sources, vulkan_enumtypes_c, vulkan_enumtypes_h, gstvk_builtin_extensions_c,
   c_args : gst_plugins_bad_args + vulkan_defines + vulkan_args + ['-DBUILDING_GST_VULKAN', '-DG_LOG_DOMAIN="GStreamer-Vulkan"'],
   objc_args : gst_plugins_bad_args + vulkan_defines + vulkan_objc_args + ['-DBUILDING_GST_VULKAN', '-DG_LOG_DOMAIN="GStreamer-Vulkan"'],
   include_directories : [configinc, libsinc],
