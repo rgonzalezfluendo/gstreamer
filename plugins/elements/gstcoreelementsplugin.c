@@ -59,7 +59,6 @@ plugin_init (GstPlugin * plugin)
   ret |= GST_ELEMENT_REGISTER (queue2, plugin);
   ret |= GST_ELEMENT_REGISTER (filesink, plugin);
   ret |= GST_ELEMENT_REGISTER (tee, plugin);
-  ret |= GST_ELEMENT_REGISTER (testsink, plugin);
   ret |= GST_ELEMENT_REGISTER (typefind, plugin);
   ret |= GST_ELEMENT_REGISTER (multiqueue, plugin);
   ret |= GST_ELEMENT_REGISTER (valve, plugin);

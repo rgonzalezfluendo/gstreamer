@@ -22,7 +22,6 @@ gst_elements_sources = [
   'gstsparsefile.c',
   'gststreamiddemux.c',
   'gsttee.c',
-  'gsttestsink.c',
   'gsttypefindelement.c',
   'gstvalve.c',
 ]
