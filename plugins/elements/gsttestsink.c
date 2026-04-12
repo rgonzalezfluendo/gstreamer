@@ -115,7 +115,7 @@ gst_test_sink_class_init (GstTestSinkClass * klass)
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
   gst_element_class_set_static_metadata (gstelement_class,
-      "Test plugin",
+      "Test sink",
       "Sink",
       "Test sink element that validates stream length",
       "GStreamer developers");
@@ -147,10 +147,14 @@ gst_test_sink_set_property (GObject * object, guint prop_id,
 
   switch (prop_id) {
     case PROP_EXPECTED_LENGTH:
+      GST_OBJECT_LOCK (sink);
       sink->expected_length = g_value_get_int64 (value);
+      GST_OBJECT_UNLOCK (sink);
       break;
     case PROP_ALLOWED_LENGTH_DEVIATION:
+      GST_OBJECT_LOCK (sink);
       sink->allowed_length_deviation = g_value_get_int64 (value);
+      GST_OBJECT_UNLOCK (sink);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -166,7 +170,9 @@ gst_test_sink_get_property (GObject * object, guint prop_id, GValue * value,
 
   switch (prop_id) {
     case PROP_EXPECTED_LENGTH:
+      GST_OBJECT_LOCK (sink);
       g_value_set_int64 (value, sink->expected_length);
+      GST_OBJECT_UNLOCK (sink);
       break;
     case PROP_LENGTH:
       GST_OBJECT_LOCK (sink);
@@ -174,7 +180,9 @@ gst_test_sink_get_property (GObject * object, guint prop_id, GValue * value,
       GST_OBJECT_UNLOCK (sink);
       break;
     case PROP_ALLOWED_LENGTH_DEVIATION:
+      GST_OBJECT_LOCK (sink);
       g_value_set_int64 (value, sink->allowed_length_deviation);
+      GST_OBJECT_UNLOCK (sink);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -206,24 +214,32 @@ gst_test_sink_event (GstBaseSink * bsink, GstEvent * event)
   GstTestSink *sink = GST_TEST_SINK (bsink);
 
   if (GST_EVENT_TYPE (event) == GST_EVENT_EOS) {
-    if (sink->expected_length >= 0) {
+    gint64 expected_length;
+    gint64 allowed_deviation;
+    gint64 length;
+
+    GST_OBJECT_LOCK (sink);
+    expected_length = sink->expected_length;
+    allowed_deviation = sink->allowed_length_deviation;
+    length = sink->length;
+    GST_OBJECT_UNLOCK (sink);
+
+    if (expected_length >= 0) {
       gint64 deviation;
 
-      deviation = ABS (sink->length - sink->expected_length);
+      deviation = ABS (length - expected_length);
 
-      if (deviation > sink->allowed_length_deviation) {
+      if (deviation > allowed_deviation) {
         GST_ELEMENT_ERROR (sink, STREAM, FORMAT, (NULL),
             ("Stream length %" G_GINT64_FORMAT " deviates from expected "
                 "length %" G_GINT64_FORMAT " by %" G_GINT64_FORMAT
                 " bytes (allowed deviation: %" G_GINT64_FORMAT ")",
-                sink->length, sink->expected_length, deviation,
-                sink->allowed_length_deviation));
+                length, expected_length, deviation, allowed_deviation));
       } else {
         GST_INFO_OBJECT (sink,
             "Stream length %" G_GINT64_FORMAT " is within allowed "
             "deviation of %" G_GINT64_FORMAT " from expected length %"
-            G_GINT64_FORMAT, sink->length,
-            sink->allowed_length_deviation, sink->expected_length);
+            G_GINT64_FORMAT, length, allowed_deviation, expected_length);
       }
     }
   }
