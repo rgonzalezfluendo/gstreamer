@@ -1,0 +1,6 @@
+# meson-feature: vulkan-cuda-interop
+# Raven Vulkan/CUDA interop path: instance extensions needed to query external
+# memory and semaphore capabilities during default GstVulkan instance setup.
+VK_KHR_get_physical_device_properties2
+VK_KHR_external_memory_capabilities
+VK_KHR_external_semaphore_capabilities

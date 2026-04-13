@@ -1,0 +1,8 @@
+# meson-feature: vulkan-cuda-interop
+# Raven Vulkan/CUDA interop path: device extensions required for exporting and
+# importing opaque external memory/semaphores on Linux and for timeline sync.
+VK_KHR_external_memory
+VK_KHR_external_memory_fd
+VK_KHR_external_semaphore
+VK_KHR_external_semaphore_fd
+VK_KHR_timeline_semaphore
