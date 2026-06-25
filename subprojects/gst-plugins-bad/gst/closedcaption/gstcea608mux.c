@@ -216,8 +216,8 @@ out:
 static GstFlowReturn
 finish_s334_both_fields (GstCea608Mux * self)
 {
-  GstClockTime output_pts = gst_util_uint64_scale_int (GST_SECOND,
-      self->cdp_fps_entry->fps_d * self->n_output_buffers,
+  GstClockTime output_pts = gst_util_uint64_scale (GST_SECOND,
+      (guint64) self->cdp_fps_entry->fps_d * self->n_output_buffers,
       self->cdp_fps_entry->fps_n);
   GstClockTime output_duration =
       gst_util_uint64_scale_int (GST_SECOND, self->cdp_fps_entry->fps_d,
@@ -363,7 +363,7 @@ gst_cea608_mux_negotiated_src_caps (GstAggregator * agg, GstCaps * caps)
   gint fps_n, fps_d;
   GstCea608Mux *self = GST_CEA608MUX (agg);
   GstClockTime latency;
-  gboolean success G_GNUC_UNUSED;       /* G_DISABLE_ASSERT */
+  gboolean success GST_UNUSED_ASSERT;
 
   GST_INFO_OBJECT (agg->srcpad, "set src caps: %" GST_PTR_FORMAT, caps);
 

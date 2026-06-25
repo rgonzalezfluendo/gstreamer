@@ -1,5 +1,6 @@
 /* GStreamer
- * Copyright (C) 2022 Seungha Yang <seungha@centricular.com>
+  * Copyright (C) 2026 Fluendo S.A.
+ *   Author: Diego Nieto <dnieto@fluendo.com>
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Library General Public
@@ -19,15 +20,14 @@
 
 #pragma once
 
-#include <gst/gst.h>
-#include "gstcodectimestamper.h"
+#include "gstcodecseiinserter.h"
+#include "gsth266reorder.h"
 
 G_BEGIN_DECLS
 
-#define GST_TYPE_H265_TIMESTAMPER (gst_h265_timestamper_get_type())
-G_DECLARE_FINAL_TYPE (GstH265Timestamper, gst_h265_timestamper,
-    GST, H265_TIMESTAMPER, GstCodecTimestamper);
-
-GST_ELEMENT_REGISTER_DECLARE (h265timestamper);
+#define GST_TYPE_H266_SEI_INSERTER (gst_h266_sei_inserter_get_type())
+G_DECLARE_FINAL_TYPE (GstH266SEIInserter, gst_h266_sei_inserter,
+    GST, H266_SEI_INSERTER, GstCodecSEIInserter)
+GST_ELEMENT_REGISTER_DECLARE (h266seiinserter);
 
 G_END_DECLS

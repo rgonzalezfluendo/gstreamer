@@ -1,5 +1,5 @@
 /* GStreamer
- * Copyright (C) 2024 Seungha Yang <seungha@centricular.com>
+ * Copyright (C) 2025 Seungha Yang <seungha@centricular.com>
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Library General Public
@@ -17,11 +17,11 @@
  * Boston, MA 02110-1301, USA.
  */
 
- /**
- * SECTION:element-h264ccextractor
- * @title: h264ccextractor
+/**
+ * SECTION:element-h265ccextractor
+ * @title: h265ccextractor
  *
- * Extracts closed caption data from H.264 stream and outputs in display order
+ * Extracts closed caption data from H.265 stream and outputs in display order
  *
  * Since: 1.26
  */
@@ -30,15 +30,15 @@
 #include "config.h"
 #endif
 
-#include "gsth264ccextractor.h"
+#include "gsth265ccextractor.h"
 
-GST_DEBUG_CATEGORY_STATIC (gst_h264_cc_extractor_debug);
-#define GST_CAT_DEFAULT gst_h264_cc_extractor_debug
+GST_DEBUG_CATEGORY_STATIC (gst_h265_cc_extractor_debug);
+#define GST_CAT_DEFAULT gst_h265_cc_extractor_debug
 
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
     GST_PAD_ALWAYS,
-    GST_STATIC_CAPS ("video/x-h264, alignment=(string) au, "
+    GST_STATIC_CAPS ("video/x-h265, alignment=(string) au, "
         "parsed=(boolean) true"));
 
 static GstStaticPadTemplate src_template = GST_STATIC_PAD_TEMPLATE ("src",
@@ -48,37 +48,34 @@ static GstStaticPadTemplate src_template = GST_STATIC_PAD_TEMPLATE ("src",
     ("closedcaption/x-cea-608,format={ (string) raw, (string) s334-1a}; "
         "closedcaption/x-cea-708,format={ (string) cc_data, (string) cdp }"));
 
-static void gst_h264_cc_extractor_finalize (GObject * object);
+static void gst_h265_cc_extractor_finalize (GObject * object);
 
-static gboolean gst_h264_cc_extractor_set_format (GstVideoDecoder * decoder,
+static gboolean gst_h265_cc_extractor_set_format (GstVideoDecoder * decoder,
     GstVideoCodecState * state);
-static gboolean gst_h264_cc_extractor_negotiate (GstVideoDecoder * decoder);
-static gboolean gst_h264_cc_extractor_transform_meta (GstVideoDecoder * decoder,
+static gboolean gst_h265_cc_extractor_negotiate (GstVideoDecoder * decoder);
+static gboolean gst_h265_cc_extractor_transform_meta (GstVideoDecoder * decoder,
     GstVideoCodecFrame * frame, GstMeta * meta);
 static GstFlowReturn
-gst_h264_cc_extractor_handle_frame (GstVideoDecoder * decoder,
+gst_h265_cc_extractor_handle_frame (GstVideoDecoder * decoder,
     GstVideoCodecFrame * frame);
-static GstFlowReturn gst_h264_cc_extractor_finish (GstVideoDecoder * decoder);
+static GstFlowReturn gst_h265_cc_extractor_finish (GstVideoDecoder * decoder);
 
 static GstFlowReturn
-gst_h264_cc_extractor_new_sequence (GstH264Decoder * decoder,
-    const GstH264SPS * sps, gint max_dpb_size);
+gst_h265_cc_extractor_new_sequence (GstH265Decoder * decoder,
+    const GstH265SPS * sps, gint max_dpb_size);
 static GstFlowReturn
-gst_h264_cc_extractor_new_picture (GstH264Decoder * decoder,
-    GstVideoCodecFrame * frame, GstH264Picture * picture);
+gst_h265_cc_extractor_new_picture (GstH265Decoder * decoder,
+    GstVideoCodecFrame * frame, GstH265Picture * picture);
 static GstFlowReturn
-gst_h264_cc_extractor_new_field_picture (GstH264Decoder * decoder,
-    GstH264Picture * first_field, GstH264Picture * second_field);
+gst_h265_cc_extractor_start_picture (GstH265Decoder * decoder,
+    GstH265Picture * picture, GstH265Slice * slice, GstH265Dpb * dpb);
 static GstFlowReturn
-gst_h264_cc_extractor_start_picture (GstH264Decoder * decoder,
-    GstH264Picture * picture, GstH264Slice * slice, GstH264Dpb * dpb);
-static GstFlowReturn
-gst_h264_cc_extractor_decode_slice (GstH264Decoder * decoder,
-    GstH264Picture * picture, GstH264Slice * slice, GArray * ref_pic_list0,
+gst_h265_cc_extractor_decode_slice (GstH265Decoder * decoder,
+    GstH265Picture * picture, GstH265Slice * slice, GArray * ref_pic_list0,
     GArray * ref_pic_list1);
 static GstFlowReturn
-gst_h264_cc_extractor_output_picture (GstH264Decoder * decoder,
-    GstVideoCodecFrame * frame, GstH264Picture * picture);
+gst_h265_cc_extractor_output_picture (GstH265Decoder * decoder,
+    GstVideoCodecFrame * frame, GstH265Picture * picture);
 
 typedef struct _CaptionData
 {
@@ -86,9 +83,9 @@ typedef struct _CaptionData
   GstBuffer *buffer;
 } CaptionData;
 
-struct _GstH264CCExtractor
+struct _GstH265CCExtractor
 {
-  GstH264Decoder parent;
+  GstH265Decoder parent;
 
   GstVideoCaptionType caption_type;
   GstVecDeque *cur_data;
@@ -99,57 +96,55 @@ struct _GstH264CCExtractor
   gboolean need_negotiate;
 };
 
-#define gst_h264_cc_extractor_parent_class parent_class
-G_DEFINE_TYPE (GstH264CCExtractor, gst_h264_cc_extractor,
-    GST_TYPE_H264_DECODER);
+#define gst_h265_cc_extractor_parent_class parent_class
+G_DEFINE_TYPE (GstH265CCExtractor, gst_h265_cc_extractor,
+    GST_TYPE_H265_DECODER);
 
-GST_ELEMENT_REGISTER_DEFINE (h264ccextractor, "h264ccextractor",
-    GST_RANK_NONE, GST_TYPE_H264_CC_EXTRACTOR);
+GST_ELEMENT_REGISTER_DEFINE (h265ccextractor, "h265ccextractor",
+    GST_RANK_NONE, GST_TYPE_H265_CC_EXTRACTOR);
 
 static void
-gst_h264_cc_extractor_class_init (GstH264CCExtractorClass * klass)
+gst_h265_cc_extractor_class_init (GstH265CCExtractorClass * klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
   GstElementClass *element_class = GST_ELEMENT_CLASS (klass);
   GstVideoDecoderClass *decoder_class = GST_VIDEO_DECODER_CLASS (klass);
-  GstH264DecoderClass *h264_class = GST_H264_DECODER_CLASS (klass);
+  GstH265DecoderClass *h265_class = GST_H265_DECODER_CLASS (klass);
 
-  object_class->finalize = gst_h264_cc_extractor_finalize;
+  object_class->finalize = gst_h265_cc_extractor_finalize;
 
   gst_element_class_set_static_metadata (element_class,
-      "H.264 Closed Caption Extractor",
+      "H.265 Closed Caption Extractor",
       "Codec/Video/Filter",
-      "Extract GstVideoCaptionMeta from input H.264 stream",
+      "Extract GstVideoCaptionMeta from input H.265 stream",
       "Seungha Yang <seungha@centricular.com>");
 
   gst_element_class_add_static_pad_template (element_class, &sink_template);
   gst_element_class_add_static_pad_template (element_class, &src_template);
 
   decoder_class->set_format =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_set_format);
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_set_format);
   decoder_class->negotiate =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_negotiate);
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_negotiate);
   decoder_class->transform_meta =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_transform_meta);
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_transform_meta);
   decoder_class->handle_frame =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_handle_frame);
-  decoder_class->finish = GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_finish);
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_handle_frame);
+  decoder_class->finish = GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_finish);
 
-  h264_class->new_sequence =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_new_sequence);
-  h264_class->new_picture =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_new_picture);
-  h264_class->new_field_picture =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_new_field_picture);
-  h264_class->start_picture =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_start_picture);
-  h264_class->decode_slice =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_decode_slice);
-  h264_class->output_picture =
-      GST_DEBUG_FUNCPTR (gst_h264_cc_extractor_output_picture);
+  h265_class->new_sequence =
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_new_sequence);
+  h265_class->new_picture =
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_new_picture);
+  h265_class->start_picture =
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_start_picture);
+  h265_class->decode_slice =
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_decode_slice);
+  h265_class->output_picture =
+      GST_DEBUG_FUNCPTR (gst_h265_cc_extractor_output_picture);
 
-  GST_DEBUG_CATEGORY_INIT (gst_h264_cc_extractor_debug, "h264ccextractor",
-      0, "h264ccextractor");
+  GST_DEBUG_CATEGORY_INIT (gst_h265_cc_extractor_debug, "h265ccextractor",
+      0, "h265ccextractor");
 }
 
 static void
@@ -169,7 +164,7 @@ caption_data_queue_new (void)
 }
 
 static void
-gst_h264_cc_extractor_init (GstH264CCExtractor * self)
+gst_h265_cc_extractor_init (GstH265CCExtractor * self)
 {
   self->cur_data = caption_data_queue_new ();
   self->out_data = gst_vec_deque_new_for_struct (sizeof (CaptionData), 2);
@@ -179,9 +174,9 @@ gst_h264_cc_extractor_init (GstH264CCExtractor * self)
 }
 
 static void
-gst_h264_cc_extractor_finalize (GObject * object)
+gst_h265_cc_extractor_finalize (GObject * object)
 {
-  GstH264CCExtractor *self = GST_H264_CC_EXTRACTOR (object);
+  GstH265CCExtractor *self = GST_H265_CC_EXTRACTOR (object);
 
   if (self->cur_data)
     gst_vec_deque_free (self->cur_data);
@@ -192,10 +187,10 @@ gst_h264_cc_extractor_finalize (GObject * object)
 }
 
 static gboolean
-gst_h264_cc_extractor_set_format (GstVideoDecoder * decoder,
+gst_h265_cc_extractor_set_format (GstVideoDecoder * decoder,
     GstVideoCodecState * state)
 {
-  GstH264CCExtractor *self = GST_H264_CC_EXTRACTOR (decoder);
+  GstH265CCExtractor *self = GST_H265_CC_EXTRACTOR (decoder);
   GstVideoCodecState *out_state;
   GstCaps *caps;
   gboolean ret;
@@ -206,6 +201,9 @@ gst_h264_cc_extractor_set_format (GstVideoDecoder * decoder,
    * embedded in SEI */
   if (self->caption_type == GST_VIDEO_CAPTION_TYPE_UNKNOWN)
     self->caption_type = GST_VIDEO_CAPTION_TYPE_CEA708_RAW;
+
+  self->fps_n = state->info.fps_n;
+  self->fps_d = state->info.fps_d;
 
   /* Create dummy output state. Otherwise decoder baseclass will try to create
    * video caps on GAP event */
@@ -225,9 +223,9 @@ gst_h264_cc_extractor_set_format (GstVideoDecoder * decoder,
 }
 
 static gboolean
-gst_h264_cc_extractor_negotiate (GstVideoDecoder * decoder)
+gst_h265_cc_extractor_negotiate (GstVideoDecoder * decoder)
 {
-  GstH264CCExtractor *self = GST_H264_CC_EXTRACTOR (decoder);
+  GstH265CCExtractor *self = GST_H265_CC_EXTRACTOR (decoder);
   GstCaps *caps;
 
   if (!self->need_negotiate)
@@ -247,7 +245,7 @@ gst_h264_cc_extractor_negotiate (GstVideoDecoder * decoder)
 }
 
 static gboolean
-gst_h264_cc_extractor_transform_meta (GstVideoDecoder * decoder,
+gst_h265_cc_extractor_transform_meta (GstVideoDecoder * decoder,
     GstVideoCodecFrame * frame, GstMeta * meta)
 {
   /* do not copy any meta */
@@ -255,10 +253,10 @@ gst_h264_cc_extractor_transform_meta (GstVideoDecoder * decoder,
 }
 
 static GstFlowReturn
-gst_h264_cc_extractor_handle_frame (GstVideoDecoder * decoder,
+gst_h265_cc_extractor_handle_frame (GstVideoDecoder * decoder,
     GstVideoCodecFrame * frame)
 {
-  GstH264CCExtractor *self = GST_H264_CC_EXTRACTOR (decoder);
+  GstH265CCExtractor *self = GST_H265_CC_EXTRACTOR (decoder);
   GstVideoTimeCodeMeta *tc_meta;
   GstVideoCaptionMeta *cc_meta;
   gpointer iter = NULL;
@@ -301,7 +299,7 @@ gst_h264_cc_extractor_handle_frame (GstVideoDecoder * decoder,
 }
 
 static GstFlowReturn
-gst_h264_cc_extractor_finish (GstVideoDecoder * decoder)
+gst_h265_cc_extractor_finish (GstVideoDecoder * decoder)
 {
   GST_VIDEO_DECODER_CLASS (parent_class)->finish (decoder);
 
@@ -311,55 +309,34 @@ gst_h264_cc_extractor_finish (GstVideoDecoder * decoder)
 }
 
 static GstFlowReturn
-gst_h264_cc_extractor_new_sequence (GstH264Decoder * decoder,
-    const GstH264SPS * sps, gint max_dpb_size)
+gst_h265_cc_extractor_new_sequence (GstH265Decoder * decoder,
+    const GstH265SPS * sps, gint max_dpb_size)
 {
   return GST_FLOW_OK;
 }
 
 static GstFlowReturn
-gst_h264_cc_extractor_new_picture (GstH264Decoder * decoder,
-    GstVideoCodecFrame * frame, GstH264Picture * picture)
+gst_h265_cc_extractor_new_picture (GstH265Decoder * decoder,
+    GstVideoCodecFrame * frame, GstH265Picture * picture)
 {
   return GST_FLOW_OK;
 }
 
 static GstFlowReturn
-gst_h264_cc_extractor_new_field_picture (GstH264Decoder * decoder,
-    GstH264Picture * first_field, GstH264Picture * second_field)
+gst_h265_cc_extractor_start_picture (GstH265Decoder * decoder,
+    GstH265Picture * picture, GstH265Slice * slice, GstH265Dpb * dpb)
 {
-  return GST_FLOW_OK;
-}
-
-static GstFlowReturn
-gst_h264_cc_extractor_start_picture (GstH264Decoder * decoder,
-    GstH264Picture * picture, GstH264Slice * slice, GstH264Dpb * dpb)
-{
-  GstH264CCExtractor *self = GST_H264_CC_EXTRACTOR (decoder);
-  GstH264Picture *target_pic = picture;
+  GstH265CCExtractor *self = GST_H265_CC_EXTRACTOR (decoder);
   GstVecDeque *pic_data;
-
-  GST_LOG_OBJECT (self, "Start %s field picture", picture->second_field ?
-      "second" : "first");
 
   if (!self->cur_data || !gst_vec_deque_get_length (self->cur_data))
     return GST_FLOW_OK;
 
-  /* Baseclass will output only the first field's codec frame.
-   * If this second field picture's codec frame is different from
-   * the first one, attach  */
-  if (picture->second_field && picture->other_field &&
-      GST_CODEC_PICTURE_FRAME_NUMBER (picture) !=
-      GST_CODEC_PICTURE_FRAME_NUMBER (picture->other_field)) {
-    target_pic = picture->other_field;
-    GST_DEBUG_OBJECT (self, "Found second field picture");
-  }
-
-  pic_data = gst_h264_picture_get_user_data (target_pic);
+  pic_data = gst_h265_picture_get_user_data (picture);
   if (!pic_data) {
     GST_DEBUG_OBJECT (self, "Creating new picture data, caption size: %"
         G_GSIZE_FORMAT, gst_vec_deque_get_length (self->cur_data));
-    gst_h264_picture_set_user_data (target_pic,
+    gst_h265_picture_set_user_data (picture,
         g_steal_pointer (&self->cur_data), (GDestroyNotify) gst_vec_deque_free);
   } else {
     gpointer caption_data;
@@ -377,19 +354,19 @@ gst_h264_cc_extractor_start_picture (GstH264Decoder * decoder,
 }
 
 static GstFlowReturn
-gst_h264_cc_extractor_decode_slice (GstH264Decoder * decoder,
-    GstH264Picture * picture, GstH264Slice * slice, GArray * ref_pic_list0,
+gst_h265_cc_extractor_decode_slice (GstH265Decoder * decoder,
+    GstH265Picture * picture, GstH265Slice * slice, GArray * ref_pic_list0,
     GArray * ref_pic_list1)
 {
   return GST_FLOW_OK;
 }
 
 static GstFlowReturn
-gst_h264_cc_extractor_output_picture (GstH264Decoder * decoder,
-    GstVideoCodecFrame * frame, GstH264Picture * picture)
+gst_h265_cc_extractor_output_picture (GstH265Decoder * decoder,
+    GstVideoCodecFrame * frame, GstH265Picture * picture)
 {
   GstVideoDecoder *videodec = GST_VIDEO_DECODER (decoder);
-  GstH264CCExtractor *self = GST_H264_CC_EXTRACTOR (decoder);
+  GstH265CCExtractor *self = GST_H265_CC_EXTRACTOR (decoder);
   gint fps_n = 0;
   gint fps_d = 1;
   gboolean updated = FALSE;
@@ -400,7 +377,7 @@ gst_h264_cc_extractor_output_picture (GstH264Decoder * decoder,
   GstClockTime pts, dur;
   GstFlowReturn ret = GST_FLOW_OK;
 
-  pic_data = gst_h264_picture_get_user_data (picture);
+  pic_data = gst_h265_picture_get_user_data (picture);
 
   /* Move caption buffer to our temporary storage */
   if (pic_data) {
@@ -440,7 +417,7 @@ gst_h264_cc_extractor_output_picture (GstH264Decoder * decoder,
     gst_video_decoder_negotiate (videodec);
   }
 
-  gst_h264_picture_unref (picture);
+  gst_h265_picture_unref (picture);
 
   pts = GST_BUFFER_PTS (frame->input_buffer);
   dur = GST_BUFFER_DURATION (frame->input_buffer);

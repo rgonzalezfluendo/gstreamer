@@ -30,13 +30,13 @@
 #include "gstccextractor.h"
 #include "gstcea608mux.h"
 #include "gstline21dec.h"
-#include "gstceaccoverlay.h"
 #include "gstline21enc.h"
 #include "ccutils.h"
 #include "gsth264ccextractor.h"
 #include "gsth265ccextractor.h"
-#include "gsth264ccinserter.h"
-#include "gsth265ccinserter.h"
+#include "gsth264seiinserter.h"
+#include "gsth265seiinserter.h"
+#include "gsth266seiinserter.h"
 
 static gboolean
 closedcaption_init (GstPlugin * plugin)
@@ -51,12 +51,16 @@ closedcaption_init (GstPlugin * plugin)
   ret |= GST_ELEMENT_REGISTER (ccconverter, plugin);
   ret |= GST_ELEMENT_REGISTER (ccextractor, plugin);
   ret |= GST_ELEMENT_REGISTER (line21decoder, plugin);
-  ret |= GST_ELEMENT_REGISTER (cc708overlay, plugin);
   ret |= GST_ELEMENT_REGISTER (line21encoder, plugin);
   ret |= GST_ELEMENT_REGISTER (h264ccextractor, plugin);
   ret |= GST_ELEMENT_REGISTER (h265ccextractor, plugin);
   ret |= GST_ELEMENT_REGISTER (h264ccinserter, plugin);
+  ret |= GST_ELEMENT_REGISTER (h264seiinserter, plugin);
   ret |= GST_ELEMENT_REGISTER (h265ccinserter, plugin);
+  ret |= GST_ELEMENT_REGISTER (h265seiinserter, plugin);
+  ret |= GST_ELEMENT_REGISTER (h266seiinserter, plugin);
+  ret |= GST_ELEMENT_REGISTER (h264timestamper, plugin);
+  ret |= GST_ELEMENT_REGISTER (h265timestamper, plugin);
 
   return ret;
 }
